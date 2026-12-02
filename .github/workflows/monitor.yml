@@ -27,8 +27,8 @@ jobs:
         id: run
         run: |
           mkdir -p state
-          python3 monitor.py > state/last.txt 2>&1 || true
-          H1=$(sha256sum state/last.txt | cut -d" " -f1)
+          python3 monitor.py > state/out.txt 2>&1 || true
+          H1=$(sha256sum state/result.json | cut -d" " -f1)
           H0=$(cat state/hash 2>/dev/null || echo none)
           if [ "$H1" != "$H0" ]; then
             echo "$H1" > state/hash
@@ -36,13 +36,13 @@ jobs:
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
-          tail -c 3500 state/last.txt > state/diff.txt || true
-      - name: Notify Telegram
+      - name: Digest (LLM) and notify
         if: steps.run.outputs.changed == 'true'
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            --data-urlencode text@state/diff.txt > /dev/null
+          echo -n "${{ secrets.OPENROUTER_API_KEY }}" > ~/.or_key
+          echo -n "${{ secrets.TELEGRAM_BOT_TOKEN }}" > ~/.tgkey
+          echo -n "${{ secrets.TELEGRAM_CHAT_ID }}" > ~/.tgchat
+          MONITOR_STATE_DIR=state OR_KEY_FILE=~/.or_key TG_KEY_FILE=~/.tgkey TG_CHAT_FILE=~/.tgchat python3 digest.py
       - name: Save state
         if: always()
         uses: actions/cache@v4

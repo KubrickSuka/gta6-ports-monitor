@@ -1,83 +1,105 @@
-import subprocess
+#!/usr/bin/env python3
+"""GTA6 PC ports monitor v2: structured JSON out (changed repos + release notes + news with links)."""
+import subprocess, json, os, re, urllib.request
 
-# Мёртвые/DMCA репы удалены из списка (не мониторим то, что не обновится):
-# trustno1-coder/VIctory-NVIDIA (→ Darner на Codeberg), advantyx/VIctyx,
-# ProjectLeonidaL/leonida, ThatRecompDev/five-star-recomp
+STATE = os.environ.get("MONITOR_STATE", "state/state.json")
+
 REPOS = [
-    # Основной путь пользователя: Darner (Codeberg) — ex-VIctory-NVIDIA
-    "readmet3xt-lab/foxhound",
-    # Живые VIctory-форки
-    "ToLIManl/VIctory-Hydra",
-    "DoubleGhosty/cool_fox",
-    "ReTerryDavis/ReVIctory",
-    "lobomfz/VIctory-xmem",
-    "Kemerd/Broadside-RT",
-    "Keel62155/VIctoryUnified",
-    "vix0e0e/VIctory-LITE",
-    "caiocpl/victory-low-end",
-    "MRSEEO/VIctory-Intel-Arc",
-    "Dxhiio/VIctory-Belobug-AMD",
-    "kalinizer/victory-polaris",
-    "skornuta/victory-stas",
-    "uiliannn/VitoriaBr2.0",
-    "Slaktarn700/SlaktarnVI",
-    "ka1qux/BRVIctory-ka1qux",
-    "Spaghetih/victory-sley-fork",
-    #Leonida / others
-    "ProjectLeonida/mandy",
-    "IAmNotSiob/leonida-ce",
-    # compatibility layers / recomp
-    "xcl-dev/xcl",
-    "R0Y00/Xbox2Windows",
-    "Frollir/americas-recomp",
-    "Freminet/ScarlettX",
-    "pablogonz12/Scarlight",
-    "OpenCommunityEdition/OpenScarlett",
-    "SebSilent/vilkan",
-    "XaviFortes/VIctory-RDNA",
-    # обратно под наблюдением (могут вернуться)
-    "kylepelham/El1xr",
-    "pragyaangaur/VIctory-macOS",
+    ("codeberg", "TrustNo1-Coder/Darner"),
+    ("github", "readmet3xt-lab/foxhound"),
+    ("github", "ToLIManl/VIctory-Hydra"),
+    ("github", "lobomfz/VIctory-xmem"),
+    ("github", "ReTerryDavis/ReVIctory"),
+    ("github", "DoubleGhosty/cool_fox"),
+    ("github", "kylepelham/El1xr"),
+    ("github", "ProjectLeonida/mandy"),
+    ("github", "IAmNotSiob/leonida-ce"),
+    ("github", "XaviFortes/VIctory-RDNA"),
+    ("github", "caiocpl/victory-low-end"),
+    ("github", "vix0e0e/VIctory-LITE"),
+    ("github", "R0Y00/Xbox2Windows"),
+    ("github", "xcl-dev/xcl"),
+    ("github", "Freminet/ScarlettX"),
+    ("github", "pragyaangaur/VIctory-macOS"),
 ]
 
-# (platform, repo) — github по умолчанию
-REPOS_M = [("codeberg", "TrustNo1-Coder/Darner")] + [("github", r) for r in REPOS]
-
-for platform, repo in REPOS_M:
+def latest_tag(platform, repo):
     url = (f"https://codeberg.org/{repo}.git" if platform == "codeberg"
            else f"https://github.com/{repo}.git")
-    try:
-        p = subprocess.run(["git", "ls-remote", "--tags", url],
-                           capture_output=True, text=True, timeout=60)
-        if p.returncode != 0 and ("timed out" in p.stderr or not p.stderr):
-            # повтор на сетевом сбое — чтобы не всплывали ложные изменения
-            p = subprocess.run(["git", "ls-remote", "--tags", url],
-                               capture_output=True, text=True, timeout=60)
-        if p.returncode != 0:
-            err = p.stderr.strip().splitlines()[-1] if p.stderr.strip() else str(p.returncode)
-            print(f"{repo}: ERROR {err}")
-            continue
-        tags = sorted({ln.split("refs/tags/")[-1] for ln in p.stdout.splitlines()
-                       if "refs/tags/" in ln and not ln.endswith("^{}")})
-        if tags:
-            print(f"{repo}: {len(tags)} tags, latest: {', '.join(tags[-5:])}")
-        else:
-            print(f"{repo}: no tags")
-    except Exception as e:
-        print(f"{repo}: ERROR {e}")
+    p = subprocess.run(["git", "ls-remote", "--tags", url],
+                       capture_output=True, text=True, timeout=90)
+    if p.returncode != 0:
+        return None, None
+    tags = sorted({ln.split("refs/tags/")[-1] for ln in p.stdout.splitlines()
+                   if "refs/tags/" in ln and not ln.endswith("^{}")})
+    return (tags[-1] if tags else None), None
 
-# --- Новости портов (заголовки интересных сборок/апдейтов) ---
-import urllib.request, re
-NEWS = [
-    ("gta6pc.buzz", "https://gta6pc.buzz/blog/topic/release-news/"),
-]
-try:
-    for name, url in NEWS:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+def release_notes(platform, repo, tag):
+    # последняя заметка релиза: GitHub API / Codeberg API
+    try:
+        if platform == "github":
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/releases",
+                headers={"User-Agent": "monitor"})
+            data = json.loads(urllib.request.urlopen(req, timeout=30).read())
+            if data:
+                body = (data[0].get("body") or "").strip()
+                url = data[0].get("html_url") or ""
+                return (body[:1200] + ("…" if len(body) > 1200 else "")) if body else None, url
+        else:
+            req = urllib.request.Request(
+                f"https://codeberg.org/api/v1/repos/{repo}/releases?limit=1",
+                headers={"User-Agent": "monitor"})
+            data = json.loads(urllib.request.urlopen(req, timeout=30).read())
+            if data:
+                body = (data[0].get("body") or "").strip()
+                return (body[:1200] + ("…" if len(body) > 1200 else "")) if body else None, None
+    except Exception:
+        pass
+    return None, None
+
+def fetch_news():
+    out = []
+    try:
+        req = urllib.request.Request("https://gta6pc.buzz/blog/topic/release-news/",
+                                     headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=45).read().decode("utf-8", "replace")
-        titles = re.findall(r"<h[23][^>]*>(.*?)</h[23]>", html, re.S)[:12]
-        clean = [re.sub(r"<[^>]+>", "", t).strip() for t in titles]
-        clean = [c for c in clean if c]
-        print(f"NEWS {name}: " + " | ".join(clean[:10]))
-except Exception as e:
-    print(f"NEWS: ERROR {e}")
+        # заголовки со ссылками
+        for m in re.finditer(r'<h[23][^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S)[:0] or re.findall(r'<h[23][^>]*>(.*?)</h[23]>', html, re.S)[:12]:
+            title = re.sub(r"<[^>]+>", "", m).strip()
+            if not title:
+                continue
+            # ищем ссылку рядом с заголовком
+            out.append({"title": title, "url": None})
+        # ссылки на статьи
+        links = re.findall(r'href="(https://gta6pc\.buzz/blog/[^"]+)"', html)
+        seen = set()
+        links = [l for l in links if not (l in seen or seen.add(l))]
+        for i, item in enumerate(out):
+            if i < len(links) and links[i] not in ("https://gta6pc.buzz/blog/topic/release-news/",):
+                item["url"] = links[i]
+    except Exception as e:
+        out.append({"title": f"NEWS ERROR {e}", "url": None})
+    return out
+
+changed, current = [], {}
+old_state = {}
+if os.path.exists(STATE):
+    try: old_state = json.load(open(STATE, encoding="utf-8"))
+    except Exception: pass
+
+for platform, repo in REPOS:
+    tag, _ = latest_tag(platform, repo)
+    current[f"{platform}:{repo}"] = tag
+    old = old_state.get(f"{platform}:{repo}")
+    if tag and old and tag != old:
+        notes, url = release_notes(platform, repo, tag)
+        changed.append({"repo": repo, "platform": platform, "old": old, "new": tag, "notes": notes, "url": url})
+    elif tag and not old:
+        changed.append({"repo": repo, "platform": platform, "old": None, "new": tag, "notes": None, "url": None,
+                        "first_seen": True})
+
+result = {"changed": changed, "current": current, "news": fetch_news()}
+json.dump(result, open(STATE, "w", encoding="utf-8"), ensure_ascii=False)
+json.dump({"changed": changed, "news": result["news"]}, open(RESULT_OUT := os.environ.get("MONITOR_RESULT", "state/result.json"), "w", encoding="utf-8"), ensure_ascii=False)
+print(json.dumps({"changed_count": len(changed), "news_count": len(result["news"])}, ensure_ascii=False))
