@@ -1,0 +1,51 @@
+name: gta6-ports-monitor
+on:
+  schedule:
+    - cron: '13 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore state
+        uses: actions/cache@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+          restore-keys: |
+            state-
+      - name: Run monitor
+        id: run
+        run: |
+          mkdir -p state
+          python3 monitor.py > state/last.txt 2>&1 || true
+          H1=$(sha256sum state/last.txt | cut -d" " -f1)
+          H0=$(cat state/hash 2>/dev/null || echo none)
+          if [ "$H1" != "$H0" ]; then
+            echo "$H1" > state/hash
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          tail -c 3500 state/last.txt > state/diff.txt || true
+      - name: Notify Telegram
+        if: steps.run.outputs.changed == 'true'
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            --data-urlencode text@state/diff.txt > /dev/null
+      - name: Save state
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
