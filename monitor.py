@@ -65,12 +65,13 @@ def fetch_news():
                                      headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=45).read().decode("utf-8", "replace")
         # заголовки со ссылками
-        for m in re.finditer(r'<h[23][^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S)[:0] or re.findall(r'<h[23][^>]*>(.*?)</h[23]>', html, re.S)[:12]:
-            title = re.sub(r"<[^>]+>", "", m).strip()
-            if not title:
-                continue
-            # ищем ссылку рядом с заголовком
-            out.append({"title": title, "url": None})
+        for m in re.finditer(r'<h[23][^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S):
+            out.append({"title": re.sub(r"<[^>]+>", "", m.group(2)).strip(), "url": m.group(1)})
+        if not out:
+            for m in re.findall(r'<h[23][^>]*>(.*?)</h[23]>', html, re.S)[:12]:
+                title = re.sub(r"<[^>]+>", "", m).strip()
+                if title:
+                    out.append({"title": title, "url": None})
         # ссылки на статьи
         links = re.findall(r'href="(https://gta6pc\.buzz/blog/[^"]+)"', html)
         seen = set()
