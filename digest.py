@@ -46,5 +46,9 @@ tgid = open(os.path.expanduser(os.environ.get("TG_CHAT_FILE", "~/.gta6mon_tgchat
 tgkey = open(os.path.expanduser(os.environ.get("TG_KEY_FILE", "~/.gta6mon_tgkey"))).read().strip()
 data = urllib.parse.urlencode({"chat_id": tgid, "text": text, "parse_mode": "HTML",
                                "disable_web_page_preview": "true"}).encode()
-urllib.request.urlopen(f"https://api.telegram.org/bot{tgkey}/sendMessage", data=data, timeout=30)
+resp_tg = urllib.request.urlopen(f"https://api.telegram.org/bot{tgkey}/sendMessage", data=data, timeout=30)
+tg = json.loads(resp_tg.read().decode())
 print("digest sent, chars:", len(text))
+print("TG DELIVERY:", json.dumps({"ok": tg.get("ok"), "chat": (tg.get("result") or {}).get("chat"),
+                                   "msg_id": (tg.get("result") or {}).get("message_id")}, ensure_ascii=False))
+print("TG CHAT_ID_LEN:", len(tgid), "TG KEY_PREFIX:", tgkey[:8])
