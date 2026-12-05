@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '13 */2 * * *'
   workflow_dispatch:
+    inputs:
+      force_notify:
+        description: 'Отправить тестовую сводку в Telegram даже без изменений'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
@@ -37,7 +42,7 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Digest (LLM) and notify
-        if: steps.run.outputs.changed == 'true'
+        if: steps.run.outputs.changed == 'true' || github.event.inputs.force_notify == 'true'
         run: |
           echo -n "${{ secrets.OPENROUTER_API_KEY }}" > ~/.or_key
           echo -n "${{ secrets.TELEGRAM_BOT_TOKEN }}" > ~/.tgkey

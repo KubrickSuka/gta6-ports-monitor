@@ -4,7 +4,10 @@ import json, os, sys, urllib.request, urllib.parse
 
 state_dir = os.environ.get("MONITOR_STATE_DIR", "state")
 result = json.load(open(f"{state_dir}/result.json", encoding="utf-8"))
-if not result.get("changed") and not any(n.get("title") for n in result.get("news", [])):
+if os.environ.get("FORCE_NOTIFY") == "1" and not result.get("changed"):
+    result["changed"] = [{"repo": "ТЕСТ ДОСТАВКИ", "platform": "-", "old": "-", "new": "-",
+                          "notes": "Проверка канала мониторинга: если ты это видишь — GitHub Actions монитор доставляет сводки.", "url": None}]
+elif not result.get("changed") and not any(n.get("title") for n in result.get("news", [])):
     print("nothing to report"); sys.exit(0)
 
 CONFIG = ("Конфигурация пользователя: ПК i5-10400F (6 ядер, 12 потоков), RTX 3050 8 ГБ VRAM, 16 ГБ ОЗУ, "
