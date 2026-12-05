@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """digest.py: превращает result.json в человеко-понятную русскую сводку через LLM, шлёт в Telegram."""
-import json, os, sys, urllib.request
+import json, os, sys, urllib.request, urllib.parse
 
 state_dir = os.environ.get("MONITOR_STATE_DIR", "state")
 result = json.load(open(f"{state_dir}/result.json", encoding="utf-8"))
@@ -8,9 +8,11 @@ if not result.get("changed") and not any(n.get("title") for n in result.get("new
     print("nothing to report"); sys.exit(0)
 
 CONFIG = ("Конфигурация пользователя: ПК i5-10400F (6 ядер, 12 потоков), RTX 3050 8 ГБ VRAM, 16 ГБ ОЗУ, "
-          "Windows 11. Играет в неофициальный PC-порт GTA 6 через раннер darner (форк victory), "
-          "текущий профиль: Series S, DLSS Performance, 540p internal, RT/фреймген выключены, ~6-8 fps. "
-          "Память — главное узкое место (8 ГБ VRAM + 16 ГБ ОЗУ).")
+          "Windows 11. Играет в неофициальный PC-порт GTA 6: основной раннер larp (CNF, installed в "
+          "X:\\GTA.6.Recomp-InsaneRamZes\\larp, v2026.12.05, Series S 720p, DLSS, кап 30 fps), запасной — "
+          "darner v2026.12.04.01. Память — главное узкое место (8 ГБ VRAM + 16 ГБ ОЗУ, RAM забивается). "
+          "Эксперименты с настройками свёрнуты; менять что-то советуй только при реальной выгоде. "
+          "Мёртвые/удалённые репы (DMCA) не упоминай.")
 
 SYSTEM = (f"Ты — ассистент, который пишет компактные новости-сводки в Telegram для пользователя. {CONFIG}\n"
           "Правила: 1) Пиши по-русски, простым понятным языком, без канцелярита. "

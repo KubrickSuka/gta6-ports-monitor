@@ -4,28 +4,39 @@ import subprocess, json, os, re, urllib.request
 
 STATE = os.environ.get("MONITOR_STATE", "state/state.json")
 
+# Живые репы (дек 2026). Мёртвые (foxhound, cool_fox, mandy, xcl, Xbox2Windows,
+# VIctory-RDNA, VIctory-NVIDIA, Codeberg-Darner) не опрашиваются.
 REPOS = [
-    ("codeberg", "TrustNo1-Coder/Darner"),
-    ("github", "readmet3xt-lab/foxhound"),
+    ("github", "tyr0nsur/Darner"),
+    ("github", "gamingwithhomie/larp"),
     ("github", "ToLIManl/VIctory-Hydra"),
     ("github", "lobomfz/VIctory-xmem"),
     ("github", "ReTerryDavis/ReVIctory"),
-    ("github", "DoubleGhosty/cool_fox"),
-    ("github", "kylepelham/El1xr"),
-    ("github", "ProjectLeonida/mandy"),
+    ("github", "Keel62155/VIctoryUnified"),
+    ("github", "pablogonz12/Scarlight"),
+    ("github", "Kemerd/Broadside-RT"),
+    ("github", "kalinizer/victory-polaris"),
+    ("github", "skornuta/victory-stas"),
     ("github", "IAmNotSiob/leonida-ce"),
-    ("github", "XaviFortes/VIctory-RDNA"),
-    ("github", "caiocpl/victory-low-end"),
-    ("github", "vix0e0e/VIctory-LITE"),
-    ("github", "R0Y00/Xbox2Windows"),
-    ("github", "xcl-dev/xcl"),
-    ("github", "Freminet/ScarlettX"),
-    ("github", "pragyaangaur/VIctory-macOS"),
 ]
+# Официальный CNF/larp репо скрыт; релизы зеркалятся на git.gtahub.st
+EXTRA = [("gtahub", "recklessfish/CNF-Larp")]
+
+def gtahub_latest(repo):
+    import html as _html
+    req = urllib.request.Request(f"https://git.gtahub.st/{repo}/releases",
+                                 headers={"User-Agent": "Mozilla/5.0"})
+    txt = urllib.request.urlopen(req, timeout=45).read().decode("utf-8", "replace")
+    tags = sorted(set(re.findall(r"releases/tag/(v2026\.[0-9.\-A-Za-z]+)", txt)))
+    return tags[-1] if tags else None
 
 def latest_tag(platform, repo):
-    url = (f"https://codeberg.org/{repo}.git" if platform == "codeberg"
-           else f"https://github.com/{repo}.git")
+    if platform == "gtahub":
+        try:
+            return gtahub_latest(repo), None
+        except Exception:
+            return None, None
+    url = f"https://github.com/{repo}.git"
     p = subprocess.run(["git", "ls-remote", "--tags", url],
                        capture_output=True, text=True, timeout=90)
     if p.returncode != 0:
@@ -35,7 +46,7 @@ def latest_tag(platform, repo):
     return (tags[-1] if tags else None), None
 
 def release_notes(platform, repo, tag):
-    # последняя заметка релиза: GitHub API / Codeberg API
+    # последняя заметка релиза: GitHub API / зеркальная страница
     try:
         if platform == "github":
             req = urllib.request.Request(
@@ -48,12 +59,13 @@ def release_notes(platform, repo, tag):
                 return (body[:1200] + ("…" if len(body) > 1200 else "")) if body else None, url
         else:
             req = urllib.request.Request(
-                f"https://codeberg.org/api/v1/repos/{repo}/releases?limit=1",
-                headers={"User-Agent": "monitor"})
-            data = json.loads(urllib.request.urlopen(req, timeout=30).read())
-            if data:
-                body = (data[0].get("body") or "").strip()
-                return (body[:1200] + ("…" if len(body) > 1200 else "")) if body else None, None
+                f"https://git.gtahub.st/{repo}/releases/tag/{tag}",
+                headers={"User-Agent": "Mozilla/5.0"})
+            txt = urllib.request.urlopen(req, timeout=45).read().decode("utf-8", "replace")
+            txt = re.sub(r"<script.*?</script>", "", txt, flags=re.S)
+            txt = re.sub(r"<[^>]+>", " ", txt)
+            txt = re.sub(r"\s+", " ", txt)
+            return txt[:1200], f"https://git.gtahub.st/{repo}/releases/tag/{tag}"
     except Exception:
         pass
     return None, None
@@ -89,7 +101,7 @@ if os.path.exists(STATE):
     try: old_state = json.load(open(STATE, encoding="utf-8"))
     except Exception: pass
 
-for platform, repo in REPOS:
+for platform, repo in REPOS + EXTRA:
     tag, _ = latest_tag(platform, repo)
     current[f"{platform}:{repo}"] = tag
     old = old_state.get(f"{platform}:{repo}")
@@ -97,8 +109,8 @@ for platform, repo in REPOS:
         notes, url = release_notes(platform, repo, tag)
         changed.append({"repo": repo, "platform": platform, "old": old, "new": tag, "notes": notes, "url": url})
     elif tag and not old:
-        changed.append({"repo": repo, "platform": platform, "old": None, "new": tag, "notes": None, "url": None,
-                        "first_seen": True})
+        # первая встреча: не новость, просто фиксируем в state
+        pass
 
 result = {"changed": changed, "current": current, "news": fetch_news()}
 json.dump(result, open(STATE, "w", encoding="utf-8"), ensure_ascii=False)
